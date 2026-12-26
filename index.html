@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <style>
-*{box-sizing:border-box}
+*{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;background:#fff8fa;color:#2b1d22;font-family:-apple-system,"Segoe UI",Tahoma,sans-serif;line-height:1.6;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 header{display:flex;align-items:center;justify-content:space-between;padding:calc(8px + env(safe-area-inset-top)) 16px 8px;background:#fff;border-bottom:1px solid #f3d9e2}
 header img{height:56px;width:96px;object-fit:cover}header .row{flex-wrap:nowrap}
@@ -39,9 +39,14 @@ button,.btn{transition:transform .12s}button:active,.btn:active{transform:scale(
 .pop{animation:pop .35s}@keyframes pop{50%{transform:scale(1.35)}}
 .confetti{position:fixed;top:-20px;font-size:22px;pointer-events:none;z-index:10;animation:fall 2s ease-in forwards}
 @keyframes fall{to{transform:translateY(105vh) rotate(540deg);opacity:.3}}
+.occ{background:linear-gradient(135deg,#FF2D78,#0CA70C);color:#fff;border-radius:16px;padding:14px;margin-bottom:12px;text-align:center}.occ h3{margin:0;font-size:1.2rem}.occ p{margin:6px 0}
+.msg{background:#fff;border:1px solid #f3d9e2;border-radius:14px;padding:8px 12px;margin-bottom:8px;width:fit-content;max-width:88%;overflow-wrap:anywhere}
+.msg.mine{margin-inline-start:auto;background:#ffe9f1}.msg.admin{border-color:#0CA70C;background:#eefaee}.msg small{display:block;color:#0CA70C;font-weight:700}
+.chatbar{position:sticky;bottom:calc(74px + env(safe-area-inset-bottom));background:#fff8fa;padding:8px 0}
+.chatbar input{margin:0;flex:1;min-width:0}.chatbar .row{flex-wrap:nowrap}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 nav{position:fixed;bottom:0;inset-inline:0;display:flex;background:#fff;border-top:1px solid #f3d9e2;padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;white-space:nowrap;background:none;color:#7a6a70;border-radius:0;padding:10px 2px;font-size:.72rem}
+nav button b{display:block;font-size:1.15rem;line-height:1.3}nav button{flex:1;min-width:0;white-space:nowrap;background:none;color:#7a6a70;border-radius:0;padding:6px 0;font-size:.62rem}
 nav button.on{color:#FF2D78;font-weight:700}
 .center{text-align:center;padding-top:24px}
 .center img{width:240px;max-width:80%}
@@ -58,7 +63,7 @@ nav button.on{color:#FF2D78;font-weight:700}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-import {getFirestore,doc,collection,query,where,onSnapshot,getDoc,setDoc,serverTimestamp} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+import {getFirestore,doc,collection,query,where,orderBy,limit,onSnapshot,getDoc,setDoc,serverTimestamp} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 const app = initializeApp({
   apiKey:"AIzaSyCs4y9f6FmRj32_pO0sab_9PM6RcHve6Sk",
@@ -88,7 +93,7 @@ function toast(t){const e=$("#toast");e.textContent=t;e.style.display="block";cl
 
 let user=null,me=null,tab="products",unsubs=[],dataUnsubs=[],listening=false;
 let S,cart,coupon,sending=false,sentMsg="",cat="",search="",fx=true;
-function reset(){S={products:null,offers:null,codes:null,orders:null,shipping:{},settings:{},about:"",loyalty:{},balance:{},requests:[]};coupon=null;sentMsg="";cat="";search=""}
+function reset(){S={products:null,offers:null,codes:null,orders:null,shipping:{},settings:{},about:"",loyalty:{},balance:{},requests:[],occasions:null,chat:null,chatCfg:{},banned:false};coupon=null;sentMsg="";cat="";search=""}
 reset();
 function loadCart(){try{cart=JSON.parse(localStorage.getItem("cart_"+user.uid))||[]}catch{cart=[]}}
 function saveCart(){try{localStorage.setItem("cart_"+user.uid,JSON.stringify(cart))}catch{}}
@@ -103,7 +108,7 @@ function sound(kind){
     notes.forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.09;o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.16)})}catch{}
 }
 function confetti(){for(let i=0;i<30;i++){const e=document.createElement("span");e.className="confetti";e.textContent=["🎁","🎉","💖","✨"][i%4];e.style.left=Math.random()*95+"%";e.style.animationDelay=Math.random()*.6+"s";document.body.append(e);setTimeout(()=>e.remove(),2800)}}
-function stop(){[...unsubs,...dataUnsubs].forEach(f=>f());unsubs=[];dataUnsubs=[];listening=false}
+function stop(){closeChat();[...unsubs,...dataUnsubs].forEach(f=>f());unsubs=[];dataUnsubs=[];listening=false}
 
 onAuthStateChanged(auth,u=>{
   stop();reset();user=u;me=null;tab="products";
@@ -114,7 +119,7 @@ onAuthStateChanged(auth,u=>{
   unsubs.push(onSnapshot(doc(db,"customers",u.uid),snap=>{
     me=snap.exists()?snap.data():null;
     if(me?.status==="approved"){if(!listening)start();return}
-    dataUnsubs.forEach(f=>f());dataUnsubs=[];listening=false;reset();$("#nav").hidden=true;
+    closeChat();dataUnsubs.forEach(f=>f());dataUnsubs=[];listening=false;reset();$("#nav").hidden=true;
     if(!me)profileScreen();
     else if(me.status==="pending")info("حسابك قيد المراجعة","ابعت طلب التفعيل على واتساب، وأول ما يتفعل الصفحة هتفتح لوحدها.",waLink(`طلب تفعيل حساب\nالاسم: ${me.name}\nالموبايل: ${me.phone}\nالإيميل: ${user.email}`));
     else info("الحساب غير مفعل","تواصل مع الإدارة على واتساب.",waLink("استفسار عن حسابي: "+user.email));
@@ -154,6 +159,9 @@ function start(){
   soft(doc(db,"settings","loyalty"),x=>S.loyalty=x.data()||{});
   soft(doc(db,"loyalty",user.uid),x=>S.balance=x.data()||{});
   soft(query(collection(db,"loyaltyRequests"),where("customerUid","==",user.uid)),x=>S.requests=list(x));
+  soft(collection(db,"occasions"),x=>S.occasions=list(x));
+  soft(doc(db,"settings","chat"),x=>S.chatCfg=x.data()||{});
+  soft(doc(db,"chatBans",user.uid),x=>S.banned=x.exists());
   $("#nav").hidden=false;render();
 }
 
@@ -182,14 +190,17 @@ function totals(gov){
   return{L,sub,c,off,ship,blocked:r?.available===false,total:after+ship};
 }
 
-const TABS=[["products","المنتجات"],["offers","العروض"],["cart","السلة"],["codes","أكوادي"],["orders","طلباتي"],["points","الولاء"],["about","من نحن"]];
+const TABS=[["products","المنتجات","🛍️"],["offers","العروض","🏷️"],["cart","السلة","🛒"],["codes","أكوادي","🎟️"],["orders","طلباتي","📦"],["points","الولاء","⭐"],["chat","الدردشة","💬"],["about","من نحن","ℹ️"]];
 function render(){
   if(!listening)return;
   const n=cart.reduce((a,i)=>a+i.qty,0);
-  $("#nav").innerHTML=TABS.map(([k,t])=>`<button data-tab="${k}" class="${k===tab?"on":""}">${t}${k==="cart"&&n?` (${n})`:""}</button>`).join("");
+  $("#nav").innerHTML=TABS.map(([k,t,i])=>`<button data-tab="${k}" class="${k===tab?"on":""}"><b>${i}</b>${t}${k==="cart"&&n?` (${n})`:""}</button>`).join("");
+  if(tab==="chat"&&$("#msgs"))return updateChat();
   const keep={};document.querySelectorAll("#view input:not([type=file]),#view select,#view textarea").forEach(e=>e.id&&(keep[e.id]=e.value));
   const active=document.activeElement?.id;
-  $("#view").innerHTML=({products,offers,cart:cartView,codes,orders,points,about})[tab]();
+  $("#view").innerHTML=({products,offers,cart:cartView,codes,orders,points,chat,about})[tab]();
+  if(tab==="products"||tab==="offers")$("#view").insertAdjacentHTML("afterbegin",banner());
+  if(tab==="chat")updateChat();
   $("#view").classList.toggle("enter",fx);if(fx)setTimeout(()=>{fx=false},600);
   for(const[id,v]of Object.entries(keep)){const e=document.getElementById(id);if(e)e.value=v}
   if(tab==="cart")summary();
@@ -246,9 +257,50 @@ function points(){
   `<form class="card" id="refer"><h3>ادعي صديق</h3><a class="btn green" target="_blank" rel="noopener" href="${esc("https://wa.me/?text="+encodeURIComponent("انضم لجروب هدية Gift على واتساب 🎁\n"+LINKS[1][3]))}">ابعت دعوة الجروب</a><p class="muted">بعد ما صاحبك يدخل الجروب سجل بياناته هنا:</p><input id="fname" required maxlength="80" placeholder="اسم صديقك"><input id="fphone" required inputmode="tel" placeholder="رقم صديقك 01xxxxxxxxx"><button>إرسال للمراجعة</button></form>`+
   (S.requests.length?`<div class="card"><h3>طلباتك</h3>${S.requests.map(r=>`<p class="muted">${esc(r.type==="referral"?"دعوة "+r.friendName:"استبدال "+r.rewardTitle)}: ${st[r.status]||esc(r.status)}</p>`).join("")}</div>`:"");
 }
+const NEWYEAR={title:"كل سنة وانتم طيبين 🎄",message:"سنة جديدة سعيدة من هدية Gift. جهز هدية راس السنة لحبايبك.",emoji:"🎉",startAt:Date.parse("2026-12-25T00:00:00+02:00"),endAt:Date.parse("2027-01-02T23:59:00+02:00")};
+const when=t=>typeof t==="number"?t:ms(t);
+let celebrated=false;
+function banner(){
+  if(!S.occasions)return "";
+  const now=Date.now(),list=S.occasions.length?S.occasions:[NEWYEAR];
+  const act=list.filter(o=>o.enabled!==false&&(!o.startAt||when(o.startAt)<=now)&&(!o.endAt||when(o.endAt)>=now));
+  if(act.length&&!celebrated){celebrated=true;confetti()}
+  return act.map(o=>`<div class="occ"><h3>${esc(o.emoji||"🎁")} ${esc(o.title)}</h3><p>${esc(o.message)}</p>${o.code?`<p>كود الهدية: <b>${esc(o.code)}</b></p>`:""}</div>`).join("");
+}
+
+let chatUnsub=null;
+function openChat(){
+  S.chat=null;
+  chatUnsub=onSnapshot(query(collection(db,"chat"),orderBy("createdAt","desc"),limit(40)),x=>{S.chat=x.docs.map(d=>({id:d.id,...d.data()})).reverse();if(tab==="chat")updateChat()},()=>toast("تعذر تحميل الدردشة"));
+}
+function closeChat(){
+  if(chatUnsub){chatUnsub();chatUnsub=null}
+}
+const chat=()=>`<h2>غرفة الدردشة</h2><p class="muted">اسمك ورسائلك بيظهروا لكل العملاء، متكتبش رقمك أو عنوانك.</p><div id="pin"></div><div id="msgs"></div><div class="chatbar" id="bar"><form id="say" class="row"><input id="msg" maxlength="500" placeholder="اكتب رسالتك" autocomplete="off"><button>إرسال</button></form></div><p id="closed" class="center" hidden></p>`;
+function updateChat(){
+  const box=$("#msgs");if(!box)return;
+  const closed=S.banned?"تم إيقافك عن الكتابة في الدردشة":S.chatCfg.enabled===false?"الدردشة مقفولة حاليًا":"";
+  $("#bar").hidden=!!closed;$("#closed").hidden=!closed;$("#closed").textContent=closed;
+  $("#pin").innerHTML=S.chatCfg.pinned?`<div class="card">📌 ${esc(S.chatCfg.pinned)}</div>`:"";
+  if(!S.chat){box.innerHTML=wait;return}
+  if(!S.chat.length){box.innerHTML='<p class="center">ابدأ الكلام 👋</p>';return}
+  const ids=new Set(S.chat.map(m=>m.id));let added=false;
+  [...box.children].forEach(e=>ids.has(e.dataset.id)||e.remove());
+  S.chat.filter(m=>m.type!=="audio").forEach((m,i)=>{
+    if(box.children[i]?.dataset.id===m.id)return;
+    const e=document.createElement("div");e.className="msg"+(m.uid===user.uid?" mine":"")+(m.isAdmin?" admin":"");e.dataset.id=m.id;
+    e.innerHTML=`<small>${esc(m.isAdmin?"هدية Gift (الإدارة) ✔":m.name)}</small>${esc(m.text)}`;
+    box.insertBefore(e,box.children[i]||null);added=true;
+  });
+  if(added)scrollTo(0,document.body.scrollHeight);
+}
+async function post(extra){
+  try{await setDoc(doc(collection(db,"chat")),{uid:user.uid,name:me.name,createdAt:serverTimestamp(),...extra});return true}
+  catch{sound("err");toast("تعذر الإرسال");return false}
+}
 const about=()=>`<div class="card"><h2>من نحن</h2><p>${esc(S.about||"هدية Gift: طباعة على جميع الخامات، هدايا لكل المناسبات، إكسسوارات وساعات مميزة، حفر ليزر وتفصيل حسب الطلب، وشحن لجميع محافظات مصر.")}</p></div>${contact()}`;
 
-$("#nav").onclick=e=>{const b=e.target.closest("[data-tab]");if(b){tab=b.dataset.tab;fx=true;sound("tap");$("#view").innerHTML="";render();scrollTo(0,0)}};
+$("#nav").onclick=e=>{const b=e.target.closest("[data-tab]");if(b){closeChat();tab=b.dataset.tab;fx=true;sound("tap");$("#view").innerHTML="";if(tab==="chat")openChat();render();scrollTo(0,0)}};
 $("#view").addEventListener("input",e=>{
   if(e.target.id==="q"){search=e.target.value.trim();render()}
   if(e.target.id==="cat"){cat=e.target.value;render()}
@@ -282,6 +334,11 @@ $("#view").addEventListener("click",async e=>{
   }
 });
 $("#view").addEventListener("submit",async e=>{
+  if(e.target.id==="say"){
+    e.preventDefault();const i=$("#msg"),text=i.value.trim();if(!text)return;
+    i.value="";if(await post({type:"text",text}))sound("tap");else i.value=text;
+    return;
+  }
   if(e.target.id==="refer"){
     e.preventDefault();
     const friendName=$("#fname").value.trim(),friendPhone=digits($("#fphone").value);
