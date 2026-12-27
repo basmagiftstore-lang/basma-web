@@ -179,7 +179,8 @@ function start(){
 
 const usedCode=c=>(S.orders||[]).some(o=>o.status!=="cancelled"&&String(o.couponCode||"").toUpperCase()===c);
 const price=(p,q)=>p.wholesalePrice>0&&p.wholesaleMinQty>0&&q>=p.wholesaleMinQty?p.wholesalePrice:p.price;
-function lines(){return cart.map(i=>{const p=(S.products||[]).find(x=>x.id===i.id);return p&&{...i,p,unit:price(p,i.qty),total:price(p,i.qty)*i.qty}}).filter(Boolean)}
+function offerItem(id){const o=(S.offers||[]).find(x=>x.id===id);return o&&!expired(o)&&o.priceAfter>0?{name:"عرض: "+o.title,price:+o.priceAfter}:null}
+function lines(){return cart.map(i=>{const p=i.offer?offerItem(i.id):(S.products||[]).find(x=>x.id===i.id);return p&&{...i,p,unit:price(p,i.qty),total:price(p,i.qty)*i.qty}}).filter(Boolean)}
 function check(d,sub){
   if(!S.orders)return{err:"استنى تحميل طلباتك"};
   const code=String(d.code||d.id).toUpperCase();
@@ -233,7 +234,7 @@ function productCard(p){
 }
 function offers(){
   if(!S.offers)return wait;
-  return "<h2>العروض</h2>"+(S.offers.filter(o=>!expired(o)).map(o=>`<div class="card">${safeImg(o.imageData)||safeImg(o.imageUrl)?`<img class="pimg" loading="lazy" alt="${esc(o.title)}" src="${esc(safeImg(o.imageData)||safeImg(o.imageUrl))}">`:""}<h3>${esc(o.title)}</h3><p>${esc(o.details)}</p><p><span class="price">${money(o.priceAfter)}</span><span class="old">${money(o.priceBefore)}</span></p>${o.expiresAt?`<p class="muted">حتى ${new Date(ms(o.expiresAt)).toLocaleDateString("ar-EG")}</p>`:""}<a class="btn green" target="_blank" rel="noopener" href="${esc(waLink("أريد الاستفادة من عرض: "+o.title))}">اطلب على واتساب</a></div>`).join("")||'<p class="center">لا توجد عروض حاليًا</p>');
+  return "<h2>العروض</h2>"+(S.offers.filter(o=>!expired(o)).map(o=>`<div class="card">${safeImg(o.imageData)||safeImg(o.imageUrl)?`<img class="pimg" loading="lazy" alt="${esc(o.title)}" src="${esc(safeImg(o.imageData)||safeImg(o.imageUrl))}">`:""}<h3>${esc(o.title)}</h3><p>${esc(o.details)}</p><p><span class="price">${money(o.priceAfter)}</span><span class="old">${money(o.priceBefore)}</span></p>${o.expiresAt?`<p class="muted">حتى ${new Date(ms(o.expiresAt)).toLocaleDateString("ar-EG")}</p>`:""}${!locked("cart")&&o.priceAfter>0?`<button data-offer="${esc(o.id)}">أضف للسلة 🛒</button> `:""}<a class="btn green" target="_blank" rel="noopener" href="${esc(waLink("استفسار عن عرض: "+o.title))}">استفسار</a></div>`).join("")||'<p class="center">لا توجد عروض حاليًا</p>');
 }
 function codes(){
   if(!S.codes||!S.orders)return wait;
@@ -393,6 +394,10 @@ $("#view").addEventListener("click",async e=>{
     const r=b.dataset.redeem==="cash"?(cash>0&&{id:"cash",title:`خصم ${cash} ج.م`,points:cash*rate}):(S.loyalty.rewards||[]).find(x=>String(x.id)===b.dataset.redeem);if(!r)return;
     b.disabled=true;await sendRequest({type:"redeem",rewardId:String(r.id),rewardTitle:r.title,points:+r.points},`طلب استبدال نقاط: ${r.title}`);
   }
+  if(b.dataset.offer){
+    const id=b.dataset.offer,key="offer|"+id;if(!offerItem(id))return toast("العرض غير متاح");
+    const x=cart.find(i=>i.key===key);x?x.qty++:cart.push({key,id,offer:true,variant:"",text:"",qty:1});sentMsg="";saveCart();render();sound("add");toast("العرض اتضاف للسلة");
+  }
   const k=b.dataset.inc||b.dataset.dec;
   if(k)sound("tap");
   if(k){const x=cart.find(i=>i.key===k);if(!x)return;x.qty+=b.dataset.inc?1:-1;cart=cart.filter(i=>i.qty>0);saveCart();render()}
@@ -432,7 +437,7 @@ $("#view").addEventListener("submit",async e=>{
   if(t.blocked)return toast("الشحن غير متاح لهذه المحافظة");
   if(t.c?.err)return toast(t.c.err);
   const d=new Date(),orderNumber=`ORD-${String(d.getFullYear()).slice(2)}${String(d.getMonth()+1).padStart(2,"0")}-${1000+Math.floor(Math.random()*9000)}`;
-  const items=t.L.map(l=>({productId:l.id,name:l.p.name,variant:l.variant,qty:l.qty,unitPrice:l.unit,lineTotal:l.total,customText:l.text,customNote:"",hasCustomImage:false}));
+  const items=t.L.map(l=>({productId:l.offer?"offer:"+l.id:l.id,name:l.p.name,variant:l.variant,qty:l.qty,unitPrice:l.unit,lineTotal:l.total,customText:l.text,customNote:"",hasCustomImage:false}));
   sending=true;
   const ref=doc(collection(db,"orders"));
   const data={orderNumber,customerUid:user.uid,customerName:name,customerPhone:phone,governorate:govName,address,items,subtotal:t.sub,couponCode:t.c?.code||"",affiliateName:coupon?.affiliateName||"",affiliateCode:coupon?.affiliateCode||"",discountAmount:t.off,shippingFee:t.ship,totalFinal:t.total,status:"pending_whatsapp",createdAt:serverTimestamp()};
